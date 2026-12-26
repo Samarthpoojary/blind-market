@@ -38,6 +38,7 @@ Press **Join voice** only when you want microphone access. Browsers ask for perm
 - 7-12 players receive 3-card hands and play 3 rounds per player.
 - Players start with 1000 coins. A player below 100 coins is topped up at round start.
 - A peeker is chosen from a shuffled queue that shares peeks evenly.
+- The peeker may bid with everyone else.
 - Each bid sends an increment of 10, 25, 50 or 100. Raising in the final 5 seconds resets the bid clock to 5 seconds.
 - The match continues through every round.
 - The server owns timers, cash, deck, cards and validation.

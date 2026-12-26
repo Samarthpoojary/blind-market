@@ -27,6 +27,7 @@ function buildColourPalette() {
       selectedColour = hue;
       palette.querySelectorAll('.colour-swatch').forEach(swatch => swatch.classList.remove('selected'));
       button.classList.add('selected');
+      toast(`Colour ${index + 1} selected`);
     };
     palette.appendChild(button);
   });
@@ -100,15 +101,15 @@ function cardFace(card, selectable = false) {
   const node = el('button', `playing-card ${card.category}`);
   node.type = 'button';
   node.disabled = !selectable;
-  const art = el('div', 'card-art');
-  art.appendChild(cardArtwork(card));
-  node.appendChild(art);
-  node.appendChild(el('h3', '', card.title));
-  const meta = el('p');
-  meta.appendChild(el('strong', '', card.category === 'action' ? 'Action' : `${card.points > 0 ? '+' : ''}${card.points} pts`));
-  meta.appendChild(document.createTextNode(card.category === 'action' ? ' - used once' : ` · fee ${card.ditchFee}`));
-  node.appendChild(meta);
-  if (card.title) node.appendChild(el('p', '', card.title));
+  node.innerHTML = window.BlindCards ? window.BlindCards.render(card.title) : '';
+  return node;
+}
+
+function hiddenCardFace() {
+  const node = el('button', 'playing-card ordinary');
+  node.type = 'button';
+  node.disabled = true;
+  node.innerHTML = window.BlindCards ? window.BlindCards.back() : '';
   return node;
 }
 
@@ -156,7 +157,12 @@ function renderLobby() {
     row.appendChild(el('span', player.ready ? 'ready' : 'not-ready', player.ready ? 'Ready' : 'Not ready'));
     if (state.host === state.you && player.id !== state.you) {
       const remove = el('button', 'secondary', 'Remove');
-      remove.onclick = () => socket.emit('remove', { playerId: player.id });
+      remove.onclick = () => {
+        if (confirm(`Remove ${player.name} from the table?`)) {
+          socket.emit('remove', { playerId: player.id });
+          toast(`${player.name} was removed`);
+        }
+      };
       row.appendChild(remove);
     }
     players.appendChild(row);
@@ -189,19 +195,35 @@ function renderLobby() {
     });
     timerLabel.appendChild(timer);
     settings.appendChild(timerLabel);
-    max.onchange = () => socket.emit('settings', { max: Number(max.value) });
-    timer.onchange = () => socket.emit('settings', { secs: Number(timer.value) });
+    max.onchange = () => {
+      socket.emit('settings', { max: Number(max.value) });
+      toast(`Player limit set to ${max.value}`);
+    };
+    timer.onchange = () => {
+      socket.emit('settings', { secs: Number(timer.value) });
+      toast(`Bid timer set to ${timer.value} seconds`);
+    };
     controls.appendChild(settings);
 
     const start = el('button', 'primary', 'Start match');
-    start.disabled = state.players.filter(p => p.bot || !p.off).length < 3;
-    start.onclick = () => socket.emit('start');
+    start.onclick = () => {
+      const seated = state.players.filter(p => p.bot || !p.off).length;
+      if (seated < 3) {
+        toast(`Start unavailable: ${seated}/3 players seated`);
+        return;
+      }
+      socket.emit('start');
+      toast('Match starting');
+    };
     controls.appendChild(start);
   } else {
     controls.appendChild(el('p', '', 'The host is setting the table.'));
   }
   const ready = el('button', 'secondary', 'Ready');
-  ready.onclick = () => socket.emit('ready');
+  ready.onclick = () => {
+    socket.emit('ready');
+    toast('Ready choice updated');
+  };
   controls.appendChild(ready);
   lobby.appendChild(controls);
   area.appendChild(lobby);
@@ -245,16 +267,8 @@ function renderAuction() {
 
   if (state.phase === 'bid') {
     const mystery = el('div', 'auction-card');
-    const card = state.auctionCardVisible
-      ? state.auctionCardVisible
-      : { category: 'ordinary', title: 'Sealed lot', points: 0, ditchFee: 0 };
     if (!state.auctionCardVisible) {
-      const node = el('div', 'playing-card ordinary');
-      const art = el('div', 'card-art');
-      art.appendChild(cardArtwork(card));
-      node.appendChild(art);
-      node.appendChild(el('h3', '', 'Sealed lot'));
-      node.appendChild(el('p', '', state.peeker === state.you ? 'You saw this card' : 'The peeker knows'));
+      const node = hiddenCardFace();
       mystery.appendChild(node);
       if (state.peeker === state.you) {
         const peek = el('button', 'peek-button', 'Reveal my peek');
@@ -274,7 +288,7 @@ function renderAuction() {
       button.disabled = state.leader === state.you || state.high + amount > me.cash;
       button.onclick = () => {
         beep(520, .05);
-        socket.emit('bid', { inc: amount, bidVersion: state.bidVersion });
+        socket.emit('bid', { total: state.high + amount, bidVersion: state.bidVersion });
       };
       bidGrid.appendChild(button);
     });
@@ -474,12 +488,14 @@ socket.on('connect', () => {
 $('createButton').onclick = () => {
   const name = $('nameInput').value.trim();
   if (!name) return toast('Enter a name first');
+  toast('Creating room');
   socket.emit('create', { name, color: selectedColour });
 };
 $('joinButton').onclick = () => {
   const name = $('nameInput').value.trim();
   const code = $('codeInput').value.trim();
   if (!name || code.length !== 4) return toast('Enter a name and 4-letter code');
+  toast('Joining table');
   socket.emit('join', { name, code, color: selectedColour }, error => { if (error) toast(error); });
 };
 $('botButton').onclick = () => {
@@ -489,7 +505,7 @@ $('botButton').onclick = () => {
 
 $('leaveButton').onclick = () => {
   if (confirm('Leave this table?')) {
-    socket.emit('leave', {}, () => {
+    socket.emit('leave', { explicit: true }, () => {
       clearSeat();
       location.href = '/';
     });

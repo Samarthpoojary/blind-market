@@ -124,17 +124,15 @@ h1 { font-size: clamp(38px, 12vw, 58px); line-height: .96; margin: 0; letter-spa
 .playing-card {
   position: relative;
   width: min(70vw, 280px);
-  min-height: 210px;
   margin: auto;
   border: 2px solid var(--card);
   border-radius: 16px;
   background: #1d1d15;
-  padding: 14px;
-  display: grid;
-  grid-template-rows: 76px auto auto;
-  text-align: center;
+  padding: 0;
+  overflow: hidden;
   box-shadow: 0 14px 30px rgba(0,0,0,.28);
 }
+.playing-card > svg { display: block; width: 100%; height: auto; }
 .playing-card.flip { animation: deal .55s cubic-bezier(.2,.75,.2,1); }
 .playing-card.ordinary { --card: var(--green); }
 .playing-card.negative { --card: var(--red); }
@@ -156,7 +154,7 @@ h1 { font-size: clamp(38px, 12vw, 58px); line-height: .96; margin: 0; letter-spa
 .hand-section-head h3 { margin: 0; }
 .hand-section-head span { color: var(--muted); }
 .hand { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.hand .playing-card { width: 100%; min-height: 168px; padding: 8px; grid-template-rows: 58px auto auto; }
+.hand .playing-card { width: 100%; min-height: 0; padding: 0; }
 .hand .card-art { width: 58px; height: 58px; }
 .hand .playing-card h3 { font-size: 16px; }
 .hand .playing-card p:last-child { display: none; }
@@ -171,6 +169,13 @@ h1 { font-size: clamp(38px, 12vw, 58px); line-height: .96; margin: 0; letter-spa
 .lobby-card h3 { margin: 0 0 8px; }
 .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .settings label { color: var(--muted); font-size: 13px; }
+.settings select { width: 100%; min-height: 44px; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; background: #11120e; color: var(--ink); }
+.lobby-card { animation: panel-in .28s ease-out; }
+.player-row { transition: background .18s, transform .18s; }
+.player-row:hover { background: rgba(244,184,63,.05); }
+.primary, .secondary, .bid-grid button, .action-chip { transition: transform .12s ease, filter .12s ease, border-color .12s ease; }
+.primary:active, .secondary:active, .bid-grid button:active, .action-chip:active { transform: scale(.97); }
+.primary:hover { filter: brightness(1.05); }
 .player-row { display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .player-dot { width: 38px; height: 38px; border: 2px solid var(--dot); border-radius: 50%; display: grid; place-items: center; font-weight: 800; }
 .ready { color: var(--green); font-size: 12px; }
@@ -200,6 +205,7 @@ dialog { width: min(92vw, 480px); max-height: 82vh; border: 1px solid var(--gold
 #toast.show { opacity: 1; transform: translateX(-50%); }
 
 @keyframes deal { from { transform: rotateY(90deg) translateY(30px); opacity: 0; } to { transform: rotateY(0) translateY(0); opacity: 1; } }
+@keyframes panel-in { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 @media (min-width: 700px) {
   .home-screen { max-width: 520px; margin: auto; }
   .seats { grid-template-columns: repeat(12, 1fr); }

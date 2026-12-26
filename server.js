@@ -68,9 +68,18 @@ function push(room) {
   for (const player of room.players) {
     if (!player.socketId || player.bot) continue;
     const me = player;
+    const activePeeker = room.players.find(p => p.id === room.peeker && (p.socketId || p.bot));
+    const visiblePeekerId = activePeeker?.id || null;
     const visibleCard = room.phase === 'result'
       ? (room.result?.winner === me.id || room.result?.peeker === me.id ? room.result.card : null)
       : null;
+    const publicResult = room.result ? {
+      round: room.result.round,
+      winner: room.result.winner,
+      price: room.result.price,
+      peeker: room.result.peeker,
+      note: room.result.note
+    } : null;
     io.to(player.socketId).emit('state', {
       code: room.code,
       phase: room.phase,
@@ -82,7 +91,7 @@ function push(room) {
       secs: room.secs,
       host: room.host,
       you: me.id,
-      peeker: room.peeker,
+      peeker: visiblePeekerId,
       high: room.high,
       leader: room.leader,
       bidVersion: room.bidVersion,
@@ -94,7 +103,7 @@ function push(room) {
       handLimit: room.handLimit,
       fullSwap: room.fullSwap && room.fullSwap.winner === me.id ? room.fullSwap : null,
       auctionCardVisible: visibleCard,
-      result: room.result,
+      result: publicResult,
       custom: me.id === room.host ? room.custom : undefined,
       log: room.log
     });
@@ -277,12 +286,13 @@ function bid(room, player, intendedTotal, bidVersion) {
   if (room.phase !== 'bid' || bidVersion !== room.bidVersion) return { ok: false, error: 'stale bid' };
   const now = Date.now();
   if (now >= room.endsAt) return { ok: false, error: 'bidding closed' };
-  const inc = Number(intendedTotal);
+  const total = Number(intendedTotal);
+  if (!Number.isFinite(total)) return { ok: false, error: 'invalid bid' };
+  const inc = total - room.high;
   if (![10, 25, 50, 100].includes(inc)) return { ok: false, error: 'invalid bid' };
   if (room.leader === player.id) return { ok: false, error: 'you already lead' };
-  const next = room.high + inc;
-  if (next > player.cash) return { ok: false, error: 'not enough cash' };
-  room.high = next;
+  if (total <= room.high || total > player.cash) return { ok: false, error: 'not enough cash' };
+  room.high = total;
   room.leader = player.id;
   if (room.endsAt - now <= 5000) room.endsAt = now + 5000;
   push(room);
@@ -345,7 +355,7 @@ function playAction(room, player, actionId, targetId) {
   return true;
 }
 
-setInterval(() => {
+const matchInterval = setInterval(() => {
   for (const room of rooms.values()) {
     if (room.phase === 'action' && Date.now() >= room.actionEndsAt) beginBid(room);
     if (room.phase === 'bid' && Date.now() >= room.endsAt) resolveAuction(room);
@@ -357,12 +367,13 @@ setInterval(() => {
         if (room.leader === bot.id) continue;
         if (Math.random() < 0.12) {
           const inc = pick([10, 25, 50, 100]);
-          bid(room, bot, inc, room.bidVersion);
+          bid(room, bot, room.high + inc, room.bidVersion);
         }
       }
     }
   }
 }, 250);
+matchInterval.unref();
 
 io.on('connection', socket => {
   let room = null;
@@ -450,12 +461,15 @@ io.on('connection', socket => {
 
   socket.on('bid', (data = {}, ack = () => {}) => {
     if (!room || !player) return;
-    const result = bid(room, player, data.inc, data.bidVersion);
+    const intendedTotal = Number.isFinite(Number(data.total))
+      ? Number(data.total)
+      : room.high + Number(data.inc || 0);
+    const result = bid(room, player, intendedTotal, data.bidVersion);
     ack(result);
   });
 
   socket.on('peek', (data = {}, ack = () => {}) => {
-    if (!room || room.phase !== 'bid' || room.peeker !== player.id) return ack(null);
+    if (!room || room.phase !== 'bid' || room.peeker !== player.id || !player.socketId) return ack(null);
     ack(room.card);
   });
 
@@ -505,6 +519,12 @@ io.on('connection', socket => {
     if (room.phase === 'lobby') {
       player.removed = true;
       player.token = null;
+      room.players = room.players.filter(p => p.id !== player.id);
+    } else if (data.explicit) {
+      player.removed = true;
+      player.token = null;
+      player.cards = [];
+      player.actions = [];
       room.players = room.players.filter(p => p.id !== player.id);
     } else {
       player.socketId = null;
@@ -559,14 +579,16 @@ io.on('connection', socket => {
   });
 });
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Blind Market listening on port ${PORT}`);
-  for (const network of Object.values(require('os').networkInterfaces()).flat()) {
-    if (network?.family === 'IPv4' && !network.internal) {
-      console.log(`Phone URL: ${tls ? 'https' : 'http'}://${network.address}:${PORT}`);
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Blind Market listening on port ${PORT}`);
+    for (const network of Object.values(require('os').networkInterfaces()).flat()) {
+      if (network?.family === 'IPv4' && !network.internal) {
+        console.log(`Phone URL: ${tls ? 'https' : 'http'}://${network.address}:${PORT}`);
+      }
     }
-  }
-});
+  });
+}
 
-module.exports = { app, server, rooms };
+module.exports = { app, server, io, rooms, startMatch, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch };
