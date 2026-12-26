@@ -8,6 +8,7 @@ const waitFor = (socket, event, timeoutMs = 5000) => new Promise((resolve, rejec
   const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${event}`)), timeoutMs);
   socket.once(event, value => { clearTimeout(timer); resolve(value); });
 });
+const emitAck = (socket, event, payload = {}) => new Promise(resolve => socket.emit(event, payload, resolve));
 
 async function startServer() {
   await new Promise(resolve => appServer.server.listen(0, '127.0.0.1', resolve));
@@ -46,8 +47,19 @@ async function runFullMatch(count) {
   sockets[0].emit('settings', { max: count, secs: 35 });
   const room = [...appServer.rooms.values()].find(r => r.code === code);
 
-  sockets[0].emit('start');
-  await waitFor(sockets[0], 'state');
+  const beforeReady = await emitAck(sockets[0], 'start');
+  assert.equal(beforeReady.ok, false);
+  assert.match(beforeReady.error, /ready players/);
+
+  for (const socket of sockets) {
+    const stateUpdate = waitFor(socket, 'state');
+    socket.emit('ready');
+    await stateUpdate;
+  }
+  const initialState = waitFor(sockets[0], 'state');
+  const startResult = await emitAck(sockets[0], 'start');
+  assert.equal(startResult.ok, true);
+  await initialState;
   const endStates = [];
   sockets.forEach(socket => socket.on('state', state => {
     if (state.phase === 'end') endStates.push(state);
@@ -92,8 +104,15 @@ test('real Socket.IO bid button payload increases the live bid total', async () 
   }
   const room = [...appServer.rooms.values()].find(r => r.code === code);
   sockets[0].emit('settings', { max: 3, secs: 30 });
-  sockets[0].emit('start');
-  await waitFor(sockets[0], 'state');
+  for (const socket of sockets) {
+    const stateUpdate = waitFor(socket, 'state');
+    socket.emit('ready');
+    await stateUpdate;
+  }
+  const startState = waitFor(sockets[0], 'state');
+  const startResult = await emitAck(sockets[0], 'start');
+  assert.equal(startResult.ok, true);
+  await startState;
   const bidStatePromise = new Promise(resolve => {
     const listener = state => {
       if (state.phase === 'bid') {
@@ -193,8 +212,15 @@ test('mid-match rejoin restores the seat', async () => {
   }
   const joined = await waitFor(sockets[1], 'joined').catch(() => null);
   const room = [...appServer.rooms.values()].find(r => r.code === code);
-  sockets[0].emit('start');
-  await waitFor(sockets[0], 'state');
+  for (const socket of sockets) {
+    const stateUpdate = waitFor(socket, 'state');
+    socket.emit('ready');
+    await stateUpdate;
+  }
+  const startState = waitFor(sockets[0], 'state');
+  const started = await emitAck(sockets[0], 'start');
+  assert.equal(started.ok, true);
+  await startState;
   const seat = room.players.find(p => p.name === 'P2');
   const token = seat.token;
   sockets[1].disconnect();

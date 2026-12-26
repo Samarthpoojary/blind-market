@@ -206,23 +206,34 @@ function renderLobby() {
     controls.appendChild(settings);
 
     const start = el('button', 'primary', 'Start match');
+    const seated = state.players.filter(p => p.bot || !p.off).length;
+    const readyCount = state.players.filter(p => p.bot || (!p.off && p.ready)).length;
+    const allReady = seated >= 3 && readyCount === seated;
+    start.disabled = !allReady;
     start.onclick = () => {
-      const seated = state.players.filter(p => p.bot || !p.off).length;
       if (seated < 3) {
         toast(`Start unavailable: ${seated}/3 players seated`);
         return;
       }
-      socket.emit('start');
-      toast('Match starting');
+      if (!allReady) {
+        toast(`Waiting for ready players (${readyCount}/${seated})`);
+        return;
+      }
+      socket.emit('start', {}, result => {
+        if (result?.ok) toast('Match starting');
+        else toast(result?.error || 'Match could not start');
+      });
     };
     controls.appendChild(start);
+    controls.appendChild(el('p', 'readiness-note', `${readyCount}/${seated} players ready`));
   } else {
     controls.appendChild(el('p', '', 'The host is setting the table.'));
   }
-  const ready = el('button', 'secondary', 'Ready');
+  const myPlayer = state.players.find(player => player.id === state.you);
+  const ready = el('button', 'secondary', myPlayer?.ready ? 'Cancel ready' : 'Ready up');
   ready.onclick = () => {
     socket.emit('ready');
-    toast('Ready choice updated');
+    toast(myPlayer?.ready ? 'You are no longer ready' : 'You are ready');
   };
   controls.appendChild(ready);
   lobby.appendChild(controls);

@@ -137,7 +137,7 @@ function cancelEmptyCheck(room) {
 
 function startMatch(room) {
   const seated = room.players.filter(p => p.bot || p.socketId);
-  if (seated.length < 3) return;
+  if (seated.length < 3 || seated.some(p => !p.bot && !p.ready)) return false;
   room.players = seated;
   room.phase = 'action';
   room.round = 0;
@@ -154,6 +154,12 @@ function startMatch(room) {
     Object.assign(player, { ready: false, cash: 1000, cards: [], actions: [], shield: false, fullAt: null });
   }
   nextRound(room);
+  return true;
+}
+
+function canStart(room) {
+  const seated = room.players.filter(p => p.bot || p.socketId);
+  return seated.length >= 3 && seated.every(p => p.bot || p.ready);
 }
 
 function nextRound(room) {
@@ -490,10 +496,15 @@ io.on('connection', socket => {
     push(room);
   });
 
-  socket.on('start', () => {
+  socket.on('start', (data = {}, ack = () => {}) => {
     if (room?.host === player?.id && room.phase === 'lobby') {
-      const count = room.players.filter(p => p.bot || p.socketId).length;
-      if (count >= 3) startMatch(room);
+      if (!canStart(room)) {
+        const count = room.players.filter(p => p.bot || p.socketId).length;
+        const readyCount = room.players.filter(p => p.bot || (p.socketId && p.ready)).length;
+        return ack({ ok: false, error: count < 3 ? `Need at least 3 players (${count} seated)` : `Waiting for ready players (${readyCount}/${count})` });
+      }
+      const started = startMatch(room);
+      ack({ ok: started });
     }
   });
 
@@ -636,4 +647,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, io, rooms, startMatch, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch, chooseActionDiscard, autoDiscardAction };
+module.exports = { app, server, io, rooms, startMatch, canStart, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch, chooseActionDiscard, autoDiscardAction };
