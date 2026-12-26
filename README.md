@@ -36,12 +36,14 @@ Press **Join voice** only when you want microphone access. Browsers ask for perm
 
 - 3-6 players receive 5-card hands and play 5 rounds per player.
 - 7-12 players receive 3-card hands and play 3 rounds per player.
+- Scoring, special and action cards all count toward that hand limit; players at the limit cannot bid.
+- The game can end early when every player is full and has no unused action card.
 - Players start with 1000 coins. A player below 100 coins is topped up at round start.
 - A peeker is chosen from a shuffled queue that shares peeks evenly.
 - The peeker may bid with everyone else.
 - The host can start the match once at least 3 players are seated and every human player is ready. Practice bots count as ready.
 - Each bid sends an increment of 10, 25, 50 or 100. Raising in the final 5 seconds resets the bid clock to 5 seconds.
-- The match continues through every round.
+- The match ends after player count times hand limit auctions, or earlier when everyone is full and has no unused action card.
 - The server owns timers, cash, deck, cards and validation.
 
 ## Rejoin

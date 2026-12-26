@@ -7,7 +7,7 @@ function roomWithPlayers(count) {
   const players = Array.from({ length: count }, (_, i) => game.createPlayer(`B${i + 1}`, null, i * 30, true));
   const room = {
     code: 'TEST', phase: 'lobby', host: players[0].id, players, max: 12, secs: 30,
-    custom: [], round: 0, rounds: 0, endsAt: 0, log: [], bidVersion: 1
+    custom: [], round: 0, rounds: 0, endsAt: 0, log: [], bidVersion: 1, deck: [], peekQueue: []
   };
   return room;
 }
@@ -21,12 +21,11 @@ test('bots can finish whole matches at 3, 7 and 12 players', () => {
       server.beginBid(room);
       if (room.phase === 'bid') server.bid(room, room.players[0], 10, room.bidVersion);
       server.resolveAuction(room);
-      if (room.phase === 'full') server.applyFullAuto(room);
       if (room.phase === 'result') server.nextRound(room);
       if (room.phase === 'action') {
+        server.beginBid(room);
         server.bid(room, room.players[0], 10, room.bidVersion);
         server.resolveAuction(room);
-        if (room.phase === 'full') server.applyFullAuto(room);
         if (room.phase === 'result') server.nextRound(room);
       }
       guard++;
@@ -39,7 +38,7 @@ test('bots can finish whole matches at 3, 7 and 12 players', () => {
 test('peeker may bid and only holder of top bid is blocked', () => {
   const room = roomWithPlayers(3);
   room.phase = 'bid';
-  room.card = { title: 'Golden Spoon', category: 'ordinary', points: 40, ditchFee: 50 };
+  room.card = { title: 'Golden Spoon', category: 'ordinary', points: 40 };
   room.peeker = room.players[0].id;
   room.high = 0;
   room.leader = null;
@@ -63,7 +62,7 @@ test('invalid Blind Swap and Peek keep the action tray card', () => {
   assert.equal(player.actions.length, 1);
 });
 
-test('Shield blocks tax and blind swap but no full-hand give', () => {
+test('Shield blocks Tax Collector and Blind Swap', () => {
   const room = roomWithPlayers(3);
   room.phase = 'action';
   const player = room.players[0];
@@ -74,23 +73,23 @@ test('Shield blocks tax and blind swap but no full-hand give', () => {
   assert.equal(target.cash, 1000);
 
   target.shield = true;
-  target.cards = [{ id: 'x', title: 'Vintage Coin', points: 20, ditchFee: 30, category: 'ordinary' }];
-  player.cards = [{ id: 'y', title: 'Broken Router', points: -40, ditchFee: 200, category: 'negative' }];
+  target.cards = [{ id: 'x', title: 'Vintage Coin', points: 20, category: 'ordinary' }];
+  player.cards = [{ id: 'y', title: 'Broken Router', points: -40, category: 'negative' }];
   player.actions = [{ id: 'swap1', title: 'Blind Swap', action: 'swap' }];
   assert.equal(server.playAction(room, player, 'swap1', target.id), true);
   assert.equal(target.shield, false);
 });
 
-test('unsold Hijack returns to tray and full-hand choice belongs to hijacker', () => {
+test('unsold Hijack returns to the tray', () => {
   const room = roomWithPlayers(3);
   room.phase = 'action';
   const hijacker = room.players[0];
-  const hijack = { id: 'h1', title: 'Auction Hijack', action: 'hijack', ditchFee: 100 };
+  const hijack = { id: 'h1', title: 'Auction Hijack', action: 'hijack' };
   hijacker.actions = [hijack];
   assert.equal(server.playAction(room, hijacker, 'h1', null), true);
   room.phase = 'bid';
   room.round = 1;
-  room.card = { id: 'c1', title: 'Golden Spoon', category: 'ordinary', points: 40, ditchFee: 50 };
+  room.card = { id: 'c1', title: 'Golden Spoon', category: 'ordinary', points: 40 };
   room.high = 0;
   room.leader = null;
   room.hijackUsed = true;
@@ -144,4 +143,119 @@ test('bid in the last five seconds resets the bid clock to five seconds', () => 
   assert.equal(room.high, 35);
   assert.ok(room.endsAt - Date.now() >= 4900);
   assert.ok(room.endsAt >= before);
+});
+
+test('a player at the total hand limit cannot bid, counting action cards', () => {
+  const room = roomWithPlayers(3);
+  room.phase = 'bid';
+  room.handLimit = 5;
+  room.high = 0;
+  room.leader = null;
+  room.bidVersion = 2;
+  room.endsAt = Date.now() + 10000;
+  const full = room.players[0];
+  full.cards = Array.from({ length: 3 }, (_, i) => ({ id: `c${i}`, points: 10, category: 'ordinary' }));
+  full.actions = [{ id: 'a1' }, { id: 'a2' }];
+  assert.equal(server.bid(room, full, 10, 2).ok, false);
+});
+
+test('a full bot is rejected by the same bid limit', () => {
+  const room = roomWithPlayers(3);
+  room.phase = 'bid';
+  room.handLimit = 5;
+  room.high = 0;
+  room.leader = null;
+  room.bidVersion = 2;
+  room.endsAt = Date.now() + 10000;
+  const bot = room.players[1];
+  bot.cards = Array.from({ length: 5 }, (_, i) => ({ id: `c${i}` }));
+  assert.equal(bot.bot, true);
+  assert.deepEqual(server.bid(room, bot, 10, 2), { ok: false, error: 'Hand full' });
+});
+
+test('using an action card frees its slot so a full player can bid again', () => {
+  const room = roomWithPlayers(3);
+  room.phase = 'action';
+  room.handLimit = 5;
+  const player = room.players[0];
+  player.cards = Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, points: 10, category: 'ordinary' }));
+  player.actions = [{ id: 'tax1', action: 'tax' }];
+  assert.equal(server.playAction(room, player, 'tax1'), true);
+  assert.equal(game.cardCount(player), 4);
+
+  room.phase = 'bid';
+  room.high = 0;
+  room.leader = null;
+  room.bidVersion = 3;
+  room.endsAt = Date.now() + 10000;
+  assert.equal(server.bid(room, player, 10, 3).ok, true);
+});
+
+test('a full player cannot use Auction Hijack', () => {
+  const room = roomWithPlayers(3);
+  room.phase = 'action';
+  room.handLimit = 5;
+  const player = room.players[0];
+  player.cards = Array.from({ length: 4 }, (_, i) => ({ id: `c${i}` }));
+  player.actions = [{ id: 'hijack1', action: 'hijack' }];
+  assert.equal(server.playAction(room, player, 'hijack1'), false);
+  assert.equal(player.actions.length, 1);
+});
+
+test('Hijack is canceled and returned if receiving the lot would fill its player', () => {
+  const room = roomWithPlayers(3);
+  room.handLimit = 5;
+  room.phase = 'bid';
+  room.round = 1;
+  room.rounds = 15;
+  room.card = { id: 'lot1', title: 'Golden Spoon', category: 'ordinary', points: 40 };
+  room.high = 10;
+  room.leader = room.players[0].id;
+  room.hijacked = room.players[1].id;
+  room.hijackCard = { id: 'hijack1', title: 'Auction Hijack', action: 'hijack' };
+  room.players[1].cards = Array.from({ length: 4 }, (_, i) => ({ id: `h${i}` }));
+  server.resolveAuction(room);
+  assert.equal(room.result.winner, room.players[0].id);
+  assert.equal(room.players[1].actions.some(card => card.id === 'hijack1'), true);
+  assert.equal(game.cardCount(room.players[1]), room.handLimit);
+});
+
+test('a full peeker can still peek the current lot', () => {
+  const room = roomWithPlayers(3);
+  room.handLimit = 5;
+  room.phase = 'bid';
+  room.peeker = room.players[0].id;
+  room.card = { title: 'Secret lot' };
+  room.players[0].cards = Array.from({ length: 5 }, (_, i) => ({ id: `c${i}` }));
+  assert.equal(server.canPeek(room, room.players[0]), true);
+});
+
+test('match ends after every player fills and has no action cards', () => {
+  const room = roomWithPlayers(3);
+  room.handLimit = 5;
+  room.rounds = 15;
+  room.round = 2;
+  for (const player of room.players) {
+    player.cards = Array.from({ length: 5 }, (_, i) => ({ id: `${player.id}-${i}`, points: 1, category: 'ordinary' }));
+    player.actions = [];
+  }
+  server.nextRound(room);
+  assert.equal(room.phase, 'end');
+});
+
+test('match continues while a full player still has an action card to use', () => {
+  const room = roomWithPlayers(3);
+  room.handLimit = 5;
+  room.rounds = 15;
+  room.round = 2;
+  for (const player of room.players) {
+    player.cards = Array.from({ length: 5 }, (_, i) => ({ id: `${player.id}-${i}`, points: 1, category: 'ordinary' }));
+    player.actions = [];
+  }
+  const playerWithAction = room.players[0];
+  playerWithAction.cards.pop();
+  playerWithAction.actions = [{ id: 'tax1', action: 'tax' }];
+  server.nextRound(room);
+  assert.equal(room.phase, 'action');
+  assert.equal(room.round, 3);
 });

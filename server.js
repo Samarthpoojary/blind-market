@@ -48,7 +48,7 @@ function limited(socket, action, max, windowMs) {
 }
 
 function publicPlayer(room, player) {
-  const count = player.cards.length;
+  const count = game.cardCount(player);
   return {
     id: player.id,
     name: player.name,
@@ -59,7 +59,9 @@ function publicPlayer(room, player) {
     off: !player.bot && !player.socketId,
     cash: player.cash,
     count,
-    ...(room.phase === 'end' ? { cards: player.cards, score: game.scorePlayer(player) } : {})
+    scoringCount: player.cards.length,
+    actionCount: player.actions.length + (player.pendingDiscard ? 1 : 0),
+    ...(room.phase === 'end' ? { cards: [...player.cards, ...player.actions], score: game.scorePlayer(player) } : {})
   };
 }
 
@@ -97,10 +99,10 @@ function push(room) {
       players: room.players.map(p => publicPlayer(room, p)),
       hand: me.cards,
       actions: me.actions,
+      cardCount: game.cardCount(me),
       shield: me.shield,
       score: game.scorePlayer(me),
       handLimit: room.handLimit,
-      fullSwap: room.fullSwap && room.fullSwap.winner === me.id ? room.fullSwap : null,
       pendingDiscard: me.pendingDiscard ? {
         card: me.pendingDiscard.card,
         choices: me.pendingDiscard.choices,
@@ -141,8 +143,8 @@ function startMatch(room) {
   room.players = seated;
   room.phase = 'action';
   room.round = 0;
-  room.rounds = seated.length * (seated.length <= 6 ? 5 : 3);
   room.handLimit = game.handSize(seated.length);
+  room.rounds = seated.length * room.handLimit;
   room.deck = [];
   room.peekQueue = [];
   for (let i = 0; i < seated.length; i++) {
@@ -151,7 +153,7 @@ function startMatch(room) {
   room.log = [];
   room.peekerIndex = 0;
   for (const player of room.players) {
-    Object.assign(player, { ready: false, cash: 1000, cards: [], actions: [], shield: false, fullAt: null });
+    Object.assign(player, { ready: false, cash: 1000, cards: [], actions: [], pendingDiscard: null, shield: false, fullAt: null });
   }
   nextRound(room);
   return true;
@@ -164,7 +166,20 @@ function canStart(room) {
 
 function nextRound(room) {
   if (room.closed) return;
-  if (room.round >= room.rounds) return endMatch(room);
+  const everyoneSettled = room.players.every(player =>
+    game.cardCount(player) >= room.handLimit && player.actions.length === 0 && !player.pendingDiscard
+  );
+  if (room.round >= room.rounds) {
+    const pendingDiscards = room.players.map(player => player.pendingDiscard?.endsAt || 0);
+    const pendingUntil = Math.max(0, ...pendingDiscards);
+    if (pendingUntil > Date.now()) {
+      room.endsAt = pendingUntil;
+      push(room);
+      return;
+    }
+    return endMatch(room);
+  }
+  if (everyoneSettled) return endMatch(room);
 
   for (const player of room.players) {
     if (player.cash < 100) player.cash = 100;
@@ -172,8 +187,8 @@ function nextRound(room) {
   room.round += 1;
   room.phase = 'action';
   room.result = null;
-  room.fullSwap = null;
   room.hijacked = null;
+  room.hijackCard = null;
   room.hijackUsed = false;
   room.high = 0;
   room.leader = null;
@@ -215,20 +230,25 @@ function resolveAuction(room) {
   }
 
   if (room.hijacked) {
-    winner = room.players.find(p => p.id === room.hijacked);
-    price = 0;
-    note = 'Auction Hijack! ';
+    const hijacker = room.players.find(p => p.id === room.hijacked);
+    if (hijacker?.id === winner.id) {
+      room.hijacked = null;
+      room.hijackCard = null;
+    } else if (hijacker && game.cardCount(hijacker) + 1 < room.handLimit) {
+      winner = hijacker;
+      price = 0;
+      note = 'Auction Hijack! ';
+    } else {
+      if (hijacker && room.hijackCard && hijacker.actions.length < 2) {
+        hijacker.actions.push(room.hijackCard);
+      }
+      room.hijacked = null;
+      room.hijackCard = null;
+      note = 'Hijack canceled: hand full. ';
+    }
   }
 
   winner.cash = Math.max(0, winner.cash - price);
-  if (winner.cards.length >= room.handLimit) {
-    room.phase = 'full';
-    room.fullSwap = { winner: winner.id, card, price };
-    room.endsAt = Date.now() + 20000;
-    push(room);
-    return;
-  }
-
   awardCard(room, winner, card, price, note);
 }
 
@@ -237,12 +257,8 @@ function awardCard(room, winner, card, price, note) {
     game.addAction(winner, card);
   } else {
     winner.cards.push(card);
-    if (winner.cards.length === room.handLimit) winner.fullAt = winner.fullAt ?? room.round;
   }
-  if (card.power === 'double' || card.power === 'mirror') {
-    // The scoring helper applies special cards automatically.
-  }
-  if (card.action === 'shield') winner.shield = true;
+  if (game.cardCount(winner) === room.handLimit) winner.fullAt = winner.fullAt ?? room.round;
 
   room.phase = 'result';
   room.result = { round: room.round, winner: winner.id, price, peeker: room.peeker, card, note };
@@ -278,38 +294,8 @@ function autoDiscardAction(player) {
   return true;
 }
 
-function applyFullChoice(room, player, cardId, opponentId) {
-  if (room.phase !== 'full' || !room.fullSwap || room.fullSwap.winner !== player.id) return false;
-  const opponents = room.players.filter(p => p.id !== player.id);
-  const opponent = opponents.find(p => p.id === opponentId && p.cards.length);
-  if (!opponent) return false;
-  const cardIndex = player.cards.findIndex(c => c.id === cardId);
-  if (cardIndex < 0) return false;
-  const ditched = player.cards[cardIndex];
-  game.ditchCard(player, opponent, cardId);
-  room.log.push({ type: 'full-hand-swap', round: room.round, player: player.name, card: ditched.title, opponent: opponent.name });
-  awardCard(room, player, room.fullSwap.card, room.fullSwap.price, 'Full hand choice complete. ');
-  return true;
-}
-
-function applyFullAuto(room) {
-  if (room.phase !== 'full' || !room.fullSwap) return;
-  const player = room.players.find(p => p.id === room.fullSwap.winner);
-  const opponents = room.players.filter(p => p.id !== player.id && p.cards.length);
-  if (!opponents.length) {
-    const index = player.cards.findIndex(c => c === [...player.cards].sort((a, b) => game.cardPointValue(a, player.cards) - game.cardPointValue(b, player.cards))[0]);
-    if (index >= 0) player.cards.splice(index, 1);
-    room.log.push({ type: 'full-hand-swap', round: room.round, player: player.name, card: 'none', opponent: 'none' });
-  } else {
-    const choice = game.chooseLowestAndOpponent(player, opponents);
-    if (choice) applyFullChoice(room, player, choice.cardId, choice.opponentId);
-  }
-  if (room.phase === 'full') awardCard(room, player, room.fullSwap.card, room.fullSwap.price, 'Full hand choice timed out. ');
-}
-
 function endMatch(room) {
   room.phase = 'end';
-  room.round = room.rounds;
   room.endsAt = 0;
   room.result = null;
   room.players.sort((a, b) =>
@@ -322,6 +308,7 @@ function endMatch(room) {
 
 function bid(room, player, intendedTotal, bidVersion) {
   if (room.phase !== 'bid' || bidVersion !== room.bidVersion) return { ok: false, error: 'stale bid' };
+  if (game.cardCount(player) >= room.handLimit) return { ok: false, error: 'Hand full' };
   const now = Date.now();
   if (now >= room.endsAt) return { ok: false, error: 'bidding closed' };
   const total = Number(intendedTotal);
@@ -337,12 +324,22 @@ function bid(room, player, intendedTotal, bidVersion) {
   return { ok: true };
 }
 
+function canPeek(room, player) {
+  return room.phase === 'bid' && room.peeker === player.id && Boolean(player.socketId || player.bot);
+}
+
+function cardsInHand(player) {
+  return [...player.cards, ...player.actions, ...(player.pendingDiscard ? [player.pendingDiscard.card] : [])];
+}
+
 function playAction(room, player, actionId, targetId) {
   if (room.phase !== 'action') return false;
+  if (player.pendingDiscard) return false;
   const card = player.actions.find(c => c.id === actionId);
   if (!card) return false;
+  if (card.action === 'hijack' && game.cardCount(player) >= room.handLimit) return false;
   if (card.action === 'peek') {
-    const valid = room.players.find(p => p.id === targetId && p.id !== player.id && p.cards.length);
+    const valid = room.players.find(p => p.id === targetId && p.id !== player.id && game.cardCount(p) > 0);
     if (!valid) return false;
   }
   if (card.action === 'swap') {
@@ -376,7 +373,7 @@ function playAction(room, player, actionId, targetId) {
   }
   if (card.action === 'peek') {
     const target = room.players.find(p => p.id === targetId);
-    const cardSeen = pick(target.cards);
+    const cardSeen = pick(cardsInHand(target));
     io.to(player.socketId).emit('secret-card', cardSeen);
   }
   if (card.action === 'swap') {
@@ -397,12 +394,11 @@ const matchInterval = setInterval(() => {
   for (const room of rooms.values()) {
     for (const player of room.players) {
       if (player.pendingDiscard && Date.now() >= player.pendingDiscard.endsAt) {
-        autoDiscardAction(player);
+        if (autoDiscardAction(player)) push(room);
       }
     }
     if (room.phase === 'action' && Date.now() >= room.actionEndsAt) beginBid(room);
     if (room.phase === 'bid' && Date.now() >= room.endsAt) resolveAuction(room);
-    if (room.phase === 'full' && Date.now() >= room.endsAt) applyFullAuto(room);
     if (room.phase === 'result' && Date.now() >= room.endsAt) nextRound(room);
 
     if (room.phase === 'bid') {
@@ -518,7 +514,7 @@ io.on('connection', socket => {
   });
 
   socket.on('peek', (data = {}, ack = () => {}) => {
-    if (!room || room.phase !== 'bid' || room.peeker !== player.id || !player.socketId) return ack(null);
+    if (!room || !canPeek(room, player)) return ack(null);
     ack(room.card);
   });
 
@@ -531,10 +527,6 @@ io.on('connection', socket => {
     const result = chooseActionDiscard(player, data.cardId);
     if (result.ok) push(room);
     ack(result);
-  });
-
-  socket.on('full-choice', data => {
-    if (room) applyFullChoice(room, player, data.cardId, data.targetId);
   });
 
   socket.on('chat', (data = {}, ack = () => {}) => {
@@ -566,7 +558,7 @@ io.on('connection', socket => {
     room.rounds = 0;
     room.result = null;
     room.players = room.players.filter(p => p.bot || p.socketId);
-    room.players.forEach(p => Object.assign(p, { ready: false, cash: 1000, cards: [], actions: [], shield: false, fullAt: null }));
+    room.players.forEach(p => Object.assign(p, { ready: false, cash: 1000, cards: [], actions: [], pendingDiscard: null, shield: false, fullAt: null }));
     push(room);
   });
 
@@ -647,4 +639,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, io, rooms, startMatch, canStart, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch, chooseActionDiscard, autoDiscardAction };
+module.exports = { app, server, io, rooms, startMatch, canStart, beginBid, bid, canPeek, resolveAuction, playAction, nextRound, endMatch, chooseActionDiscard, autoDiscardAction };

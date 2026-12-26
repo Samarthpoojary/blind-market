@@ -69,12 +69,12 @@ async function runFullMatch(count) {
   while (room.phase !== 'end' && guard < 160) {
     if (room.phase === 'action') room.actionEndsAt = Date.now() - 1;
     else if (room.phase === 'bid') room.endsAt = Date.now() - 1;
-    else if (room.phase === 'full') room.endsAt = Date.now() - 1;
     else if (room.phase === 'result') room.endsAt = Date.now() - 1;
     await new Promise(resolve => setTimeout(resolve, 300));
     guard++;
   }
   assert.equal(room.phase, 'end');
+  assert.equal(room.round, count * (count <= 6 ? 5 : 3));
 
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.ok(endStates.length > 0, 'real clients received no results state');
@@ -148,7 +148,7 @@ test('auction result never sends the winning card face to an unallowed player', 
   room.phase = 'bid';
   room.round = 1;
   room.rounds = 15;
-  room.card = { id: 'secret1', title: 'Golden Spoon', category: 'ordinary', points: 40, ditchFee: 50 };
+  room.card = { id: 'secret1', title: 'Golden Spoon', category: 'ordinary', points: 40 };
   room.high = 10;
   room.leader = room.players[0].id;
   room.peeker = room.players[1].id;

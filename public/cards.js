@@ -12,19 +12,19 @@
 
   // Icons are drawn on a 100 x 100 grid
   const CARDS = {
-    goldenspoon: ['Golden Spoon', 'ordinary', '+40', 'Ditch fee 50',
+    goldenspoon: ['Golden Spoon', 'ordinary', '+40', 'Auction lot',
       '<ellipse cx="50" cy="28" rx="18" ry="23"/><path d="M45 50L43 88q7 8 14 0L55 50"/><path d="M42 20q3-7 9-8"/>'],
-    silverwatch: ['Silver Watch', 'ordinary', '+30', 'Ditch fee 40',
+    silverwatch: ['Silver Watch', 'ordinary', '+30', 'Auction lot',
       '<circle cx="50" cy="58" r="30"/><circle cx="50" cy="20" r="7"/><path d="M50 27v7M50 42v16l12 8"/>'],
-    vintagecoin: ['Vintage Coin', 'ordinary', '+20', 'Ditch fee 30',
+    vintagecoin: ['Vintage Coin', 'ordinary', '+20', 'Auction lot',
       '<circle cx="50" cy="50" r="38"/><circle cx="50" cy="50" r="29" stroke-dasharray="3 6"/><path d="M50 32l5 12 13 1-10 9 3 13-11-7-11 7 3-13-10-9 13-1z"/>'],
-    diamondring: ['Diamond Ring', 'ordinary', '+60', 'Ditch fee 75',
+    diamondring: ['Diamond Ring', 'ordinary', '+60', 'Auction lot',
       '<circle cx="50" cy="65" r="24"/><path d="M36 26l8-12h12l8 12-14 16zM36 26h28M44 14l6 28 6-28"/>'],
-    brokenrouter: ['Broken Router', 'negative', '−40', 'Ditch fee 200',
+    brokenrouter: ['Broken Router', 'negative', '−40', 'Liability',
       '<rect x="14" y="54" width="72" height="28" rx="6"/><path d="M26 54L20 22M74 54l8-14-12-8 8-14M28 68h6M42 68h6M52 54l-6 10 10 6-5 12"/>'],
-    spoiledmilk: ['Spoiled Milk', 'negative', '−20', 'Ditch fee 120',
+    spoiledmilk: ['Spoiled Milk', 'negative', '−20', 'Liability',
       '<path d="M32 36l8-18h20l8 18v50H32zM32 36h36M40 18V10h20v8"/><path d="M40 56l8 8M48 56l-8 8M54 56l8 8M62 56l-8 8M42 77q8-7 16 0"/>'],
-    debtnotice: ['Debt Notice', 'negative', '−60', 'Ditch fee 250',
+    debtnotice: ['Debt Notice', 'negative', '−60', 'Liability',
       '<path d="M24 10h40l14 14v66H24zM64 10v14h14M34 34h24M34 46h32"/><circle cx="51" cy="68" r="14"/><path d="M51 60v10M51 76v1"/>'],
     doubledown: ['Double Down', 'special', '×2', 'Best positive card',
       '<rect x="18" y="24" width="40" height="56" rx="6"/><path d="M42 24v-6h40v56H58M28 62l10-12 10 12M28 48l10-12 10 12"/>'],
@@ -38,7 +38,7 @@
       '<path d="M16 34h62L66 20M84 66H22l12 14M78 34L66 48M22 66l12-14"/>'],
     auctionhijack: ['Auction Hijack', 'action', 'Steal', 'and refund the bid',
       '<path d="M26 40l26-26 18 18-26 26zM52 40l34 34-10 10-34-34M12 88h46M18 78h34"/>'],
-    shield: ['Shield', 'action', 'Block', '1 attack or fee',
+    shield: ['Shield', 'action', 'Block', 'Tax or Blind Swap',
       '<path d="M50 8l34 13v28q-3 29-34 43-31-14-34-43V21zM34 50l12 12 22-24"/>']
   };
 

@@ -4,8 +4,6 @@ const $ = id => document.getElementById(id);
 let state = null;
 let muted = false;
 let selectedColour = 42;
-let selectedCard = null;
-let selectedTarget = null;
 let toastTimer = null;
 let micStream = null;
 let audioContext = null;
@@ -244,8 +242,8 @@ function renderHeader() {
   const header = $('matchHeader');
   clear(header);
   const left = el('div');
-  left.appendChild(el('h2', '', state.phase === 'lobby' ? `Table ${state.code}` : `Round ${state.round}/${state.rounds}`));
-  left.appendChild(el('small', '', state.phase === 'lobby' ? 'Waiting room' : state.phase === 'bid' ? 'Bid is live' : state.phase === 'action' ? 'Play action cards' : state.phase === 'full' ? 'Choose a ditch card' : 'Lot resolved'));
+  left.appendChild(el('h2', '', state.phase === 'lobby' ? `Table ${state.code}` : `Round ${state.round} of ${state.rounds}`));
+  left.appendChild(el('small', '', state.phase === 'lobby' ? 'Waiting room' : state.phase === 'bid' ? 'Bid is live' : state.phase === 'action' ? 'Play action cards' : 'Lot resolved'));
   const right = el('div', 'timer');
   const secs = state.timerEndsAt ? Math.max(0, Math.ceil((state.timerEndsAt - Date.now()) / 1000)) : 0;
   right.appendChild(document.createTextNode(`${secs}s`));
@@ -268,6 +266,7 @@ function renderAuction() {
   const area = $('tableArea');
   clear(area);
   const me = playerById(state.you);
+  const cardsHeld = state.cardCount ?? state.hand.length + state.actions.length + (state.pendingDiscard ? 1 : 0);
   if (state.pendingDiscard) {
     const discard = el('div', 'lobby-card');
     discard.appendChild(el('h3', '', 'Choose one action to discard'));
@@ -311,8 +310,9 @@ function renderAuction() {
 
     const bidGrid = el('div', 'bid-grid');
     [10, 25, 50, 100].forEach(amount => {
-      const button = el('button', '', `+${amount}`);
-      button.disabled = state.leader === state.you || state.high + amount > me.cash;
+      const full = cardsHeld >= state.handLimit;
+      const button = el('button', '', full ? 'Hand full' : `+${amount}`);
+      button.disabled = full || state.leader === state.you || state.high + amount > me.cash;
       button.onclick = () => {
         beep(520, .05);
         const bidVersion = state.bidVersion;
@@ -331,13 +331,6 @@ function renderAuction() {
     const copy = el('div', 'lobby-card');
     copy.appendChild(el('h3', '', 'Action window'));
     copy.appendChild(el('p', '', 'Use a card before bidding begins.'));
-    area.appendChild(copy);
-  }
-
-  if (state.phase === 'full' && state.fullSwap) {
-    const copy = el('div', 'lobby-card');
-    copy.appendChild(el('h3', '', 'Your hand is full'));
-    copy.appendChild(el('p', '', 'Pick one card to ditch, then choose an opponent.'));
     area.appendChild(copy);
   }
 
@@ -360,10 +353,14 @@ function renderActions(area) {
   state.actions.forEach(card => {
     const button = el('button', 'action-chip');
     button.appendChild(el('strong', '', card.title));
-    button.appendChild(el('small', '', card.action === 'peek' || card.action === 'swap' ? 'Choose target' : 'Use once'));
+    const fullHijack = card.action === 'hijack' && (state.cardCount ?? state.hand.length + state.actions.length) >= state.handLimit;
+    button.appendChild(el('small', '', fullHijack ? 'Hand full' : card.action === 'peek' || card.action === 'swap' ? 'Choose target' : 'Use once'));
+    button.disabled = fullHijack;
     button.onclick = () => {
       if (card.action === 'peek' || card.action === 'swap') {
-        const target = state.players.find(p => p.id !== state.you && p.count > 0);
+        const target = state.players.find(p =>
+          p.id !== state.you && (card.action === 'peek' ? p.count > 0 : p.scoringCount > 0)
+        );
         if (!target) return toast('No valid target');
         socket.emit('action', { actionId: card.id, targetId: target.id }, ok => toast(ok ? `${card.title} used` : 'That action could not be used'));
       } else {
@@ -381,37 +378,16 @@ function renderHand(area) {
   const section = el('div', 'hand-section');
   const head = el('div', 'hand-section-head');
   head.appendChild(el('h3', '', 'Your hand'));
-  head.appendChild(el('span', '', `${state.hand.length}/${state.handLimit} · ${state.score} pts · ${me?.cash ?? 0}c`));
+  const cardsHeld = state.cardCount ?? state.hand.length + state.actions.length + (state.pendingDiscard ? 1 : 0);
+  head.appendChild(el('span', '', `cards ${cardsHeld}/${state.handLimit} · ${state.score} pts · ${me?.cash ?? 0}c`));
   section.appendChild(head);
   const hand = el('div', 'hand');
   state.hand.forEach(card => {
-    const face = cardFace(card, state.phase === 'full' && state.fullSwap?.winner === state.you);
-    if (card.id === selectedCard) face.classList.add('selected');
-    face.onclick = () => {
-      selectedCard = card.id;
-      render();
-    };
+    const face = cardFace(card);
     hand.appendChild(face);
   });
   section.appendChild(hand);
 
-  if (state.phase === 'full' && state.fullSwap?.winner === state.you) {
-    const targets = el('div', 'bid-grid');
-    state.players.filter(p => p.id !== state.you && p.count > 0).forEach(player => {
-      const button = el('button', '', player.name);
-      if (selectedTarget === player.id) button.classList.add('selected');
-      button.onclick = () => {
-        selectedTarget = player.id;
-        render();
-      };
-      targets.appendChild(button);
-    });
-    section.appendChild(targets);
-    const confirm = el('button', 'primary', 'Confirm ditch');
-    confirm.disabled = !selectedCard || !selectedTarget;
-    confirm.onclick = () => socket.emit('full-choice', { cardId: selectedCard, targetId: selectedTarget });
-    section.appendChild(confirm);
-  }
   area.appendChild(section);
 }
 
@@ -468,12 +444,7 @@ function showReveal(card, heading) {
 }
 
 socket.on('state', nextState => {
-  const oldRound = state?.round;
   state = nextState;
-  if (oldRound !== state.round) {
-    selectedCard = null;
-    selectedTarget = null;
-  }
   render();
   if (state.timerEndsAt) {
     clearInterval(render.timerLoop);

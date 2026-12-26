@@ -2,7 +2,7 @@
 
 ## Verification summary
 
-The complete automated suite passes: 22 tests, 0 failures.
+The complete automated suite passes: 30 tests, 0 failures.
 
 | Area | Requirement | Status | Proof |
 | --- | --- | --- | --- |
@@ -15,11 +15,16 @@ The complete automated suite passes: 22 tests, 0 failures.
 | Timer options | Lobby offers 30/45/60/90 options | Pass | `test/rules-edge.test.js`: `default timer is 35 and only 30/45/60/90 are lobby choices` |
 | Last-five-second reset | Bid in final five seconds resets to five seconds | Pass | `test/rules-edge.test.js`: `bid in the last five seconds resets the bid clock to five seconds` |
 | Auction privacy | Auction result never leaks an unallowed card face | Pass | `test/socket.test.js`: `auction result never sends the winning card face to an unallowed player` |
-| Hijack | Hijacker receives card and can make full-hand choice | Pass | `test/rules-edge.test.js`: `unsold Hijack returns to tray and full-hand choice belongs to hijacker` |
-| Unsold Hijack | Unsold action is returned to hijacker tray | Pass | `test/rules-edge.test.js`: `unsold Hijack returns to tray and full-hand choice belongs to hijacker` |
+| Total hand limit | Scoring, special and action cards count toward 5/3 cap | Pass | `test/game.test.js`: `hand count includes scoring, action, and pending discard cards` |
+| Full player bidding | Full player and full bot cannot bid | Pass | `test/rules-edge.test.js`: `a player at the total hand limit cannot bid, counting action cards`; `a full bot is rejected by the same bid limit` |
+| Action frees slot | Consuming an action card allows a new bid | Pass | `test/rules-edge.test.js`: `using an action card frees its slot so a full player can bid again` |
+| Full peeker | A full peeker can still peek | Pass | `test/rules-edge.test.js`: `a full peeker can still peek the current lot` |
+| Hijack limit | Full player cannot Hijack; a Hijack that would fill the user is canceled and returned | Pass | `test/rules-edge.test.js`: `a full player cannot use Auction Hijack`; `Hijack is canceled and returned if receiving the lot would fill its player` |
+| Unsold Hijack | Unsold action is returned to hijacker tray | Pass | `test/rules-edge.test.js`: `unsold Hijack returns to the tray` |
 | Unsold card | No bids burns the card | Code only | Auction resolution is implemented; no dedicated named test |
-| Full hand | Ditch fee, give/burn, 20-second timeout | Pass | `test/game.test.js`: `full hand ditch can pay all cash and burns a victim card` |
-| Shield | Blocks tax, swap and ditch fee, not full-hand give | Pass | `test/rules-edge.test.js`: `Shield blocks tax and blind swap but no full-hand give` |
+| Early match end | Ends when everyone is full and no actions remain; continues while an action remains | Pass | `test/rules-edge.test.js`: `match ends after every player fills and has no action cards`; `match continues while a full player still has an action card to use` |
+| Auction limit | Completes player count times hand limit auctions when no early end | Pass | Real Socket.IO full-match tests assert final auction count for 3, 7 and 12 players |
+| Shield | Blocks Tax Collector and Blind Swap | Pass | `test/rules-edge.test.js`: `Shield blocks Tax Collector and Blind Swap` |
 | Invalid action | Invalid Peek/Blind Swap preserves action | Pass | `test/rules-edge.test.js`: `invalid Blind Swap and Peek keep the action tray card` |
 | Third action | Third action waits for discard; 10 seconds auto-discards oldest | Pass | `test/rules-edge.test.js`: `third action card offers a discard choice and auto-discard keeps oldest on timeout` |
 | Bots | Bots bid within cash and finish 3/7/12-player matches | Pass | `test/rules-edge.test.js`: `bots can finish whole matches at 3, 7 and 12 players` |
@@ -40,7 +45,6 @@ The complete automated suite passes: 22 tests, 0 failures.
 | UI | 360px layout, 44px targets, lobby warnings, confirmations | Code only | CSS/DOM implementation exists; no named visual test |
 | Voice | Mic opt-in, mute, peer WebRTC, speaking indicator | Not tested on devices | requires HTTPS and two mobile devices |
 | Render deploy | `render.yaml`, README and HTTPS start mode | Not tested publicly | Blueprint ready; public deployment needed |
-| Mid-match disconnect/rejoin | Socket seat remains and state restores | Not tested by live socket test | implementation present; needs phone test |
 | Full two-phone playtest | Realtime network interaction | Not tested | requires physical devices |
 
 ## Rules correct after final verification
@@ -48,8 +52,10 @@ The complete automated suite passes: 22 tests, 0 failures.
 - One player secretly peeks at the hidden card and may bluff about it.
 - Everyone can bid, including the peeker.
 - The highest bidder pays and takes the card.
-- A player over the hand limit pays a ditch fee and gives one card to a rival.
-- Action cards sit in a separate tray and work once.
+- Scoring, special and action cards all count toward the hand limit; full players cannot bid.
+- Action cards sit in a separate tray and work once; using one frees its slot.
+- A player at their limit cannot play Auction Hijack.
+- The game ends after the auction limit or when everyone is full with no actions left.
 - After the last round, the player with the most card points wins.
 - Every 100 coins still held adds 1 point.
 
@@ -78,10 +84,11 @@ The waiting room now has a compact player checklist, 12-swatch palette, visible 
 - **Deck composition:** fixed deck proportions are rounded down for each category, then the remaining round slots are filled with ordinary cards.
 - **Special card scoring:** Double Down doubles the highest positive card and Mirror Flip turns the lowest negative card positive. One card gets only its own effect.
 - **Action tray:** a third action card opens a 10-second discard choice. The oldest card auto-discards if no choice is made.
-- **Full-hand target:** a full-hand choice requires a live opponent with at least one card. The timeout picks the lowest card and a random valid opponent.
-- **Full-hand fee:** the player pays the fee, or all remaining cash. An available shield blocks the fee, but it does not block the full-hand give and burn.
-- **Lobby timer:** the default bid timer is 35 seconds. Lobby choices are 30, 45, 60 and 90 seconds.
-- **Lobby ready:** ready is visible to the lobby; the host may start once at least 3 seated players or bots are present.
+- **Hand limit:** scoring, special, and action cards all count toward the 5-card or 3-card total. Full players cannot bid; playing an action frees its slot.
+- **Hijack:** a full player cannot use Auction Hijack. Cancel and return Hijack if taking the lot would fill its player.
+- **Match end:** after player count times hand limit auctions, or earlier when everyone is full and no actions remain.
+- **Bid timer:** the configurable lobby timer accepts 30, 45, 60 or 90 seconds.
+- **Lobby start:** host may start once at least 3 players are seated and every human player is ready. Practice bots count as ready.
 - **Rejoin window:** disconnected seats and empty rooms are retained for 60 seconds.
 - **Voice:** voice uses peer-to-peer WebRTC and a public STUN server; no TURN relay is bundled.
 ```
