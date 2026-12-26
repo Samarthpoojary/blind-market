@@ -49,7 +49,6 @@ function limited(socket, action, max, windowMs) {
 
 function publicPlayer(room, player) {
   const count = player.cards.length;
-  const resultCards = room.phase === 'result' || room.phase === 'end';
   return {
     id: player.id,
     name: player.name,
@@ -60,7 +59,7 @@ function publicPlayer(room, player) {
     off: !player.bot && !player.socketId,
     cash: player.cash,
     count,
-    ...(room.phase === 'end' ? { cards: player.cards, score: game.scorePlayer(player) } : resultCards && room.result?.winner === player.id ? { cards: player.cards } : {})
+    ...(room.phase === 'end' ? { cards: player.cards, score: game.scorePlayer(player) } : {})
   };
 }
 
@@ -102,6 +101,11 @@ function push(room) {
       score: game.scorePlayer(me),
       handLimit: room.handLimit,
       fullSwap: room.fullSwap && room.fullSwap.winner === me.id ? room.fullSwap : null,
+      pendingDiscard: me.pendingDiscard ? {
+        card: me.pendingDiscard.card,
+        choices: me.pendingDiscard.choices,
+        endsAt: me.pendingDiscard.endsAt
+      } : null,
       auctionCardVisible: visibleCard,
       result: publicResult,
       custom: me.id === room.host ? room.custom : undefined,
@@ -240,6 +244,34 @@ function awardCard(room, winner, card, price, note) {
   push(room);
 }
 
+function chooseActionDiscard(player, cardId) {
+  if (!player.pendingDiscard) return { ok: false, error: 'No discard choice' };
+  const pending = player.pendingDiscard;
+  if (!pending.choices.includes(cardId)) return { ok: false, error: 'Invalid discard choice' };
+  if (cardId === pending.card.id) {
+    // The newest card is discarded.
+  } else {
+    player.actions = player.actions.filter(card => card.id !== cardId);
+    player.actions.push(pending.card);
+  }
+  player.pendingDiscard = null;
+  return { ok: true };
+}
+
+function autoDiscardAction(player) {
+  if (!player.pendingDiscard) return false;
+  const pending = player.pendingDiscard;
+  const oldest = player.actions[0];
+  if (oldest) {
+    player.actions = player.actions.filter(card => card.id !== oldest.id);
+    player.actions.push(pending.card);
+  } else {
+    player.actions.push(pending.card);
+  }
+  player.pendingDiscard = null;
+  return true;
+}
+
 function applyFullChoice(room, player, cardId, opponentId) {
   if (room.phase !== 'full' || !room.fullSwap || room.fullSwap.winner !== player.id) return false;
   const opponents = room.players.filter(p => p.id !== player.id);
@@ -357,6 +389,11 @@ function playAction(room, player, actionId, targetId) {
 
 const matchInterval = setInterval(() => {
   for (const room of rooms.values()) {
+    for (const player of room.players) {
+      if (player.pendingDiscard && Date.now() >= player.pendingDiscard.endsAt) {
+        autoDiscardAction(player);
+      }
+    }
     if (room.phase === 'action' && Date.now() >= room.actionEndsAt) beginBid(room);
     if (room.phase === 'bid' && Date.now() >= room.endsAt) resolveAuction(room);
     if (room.phase === 'full' && Date.now() >= room.endsAt) applyFullAuto(room);
@@ -436,13 +473,14 @@ io.on('connection', socket => {
     const seat = target.players.find(p => p.token === data.token && !p.removed);
     if (!seat) return ack('removed');
     enter(target, seat);
+    ack('ok');
   });
 
   socket.on('settings', data => {
     if (!room || room.host !== player?.id || room.phase !== 'lobby') return;
     room.max = int(data.max, Math.max(3, room.players.length), 12, room.max);
     room.secs = int(data.secs, 30, 90, room.secs);
-    if (![30, 45, 60, 90].includes(room.secs)) room.secs = int(room.secs, 30, 90, 35);
+    if (![30, 35, 45, 60, 90].includes(room.secs)) room.secs = 35;
     push(room);
   });
 
@@ -475,6 +513,13 @@ io.on('connection', socket => {
 
   socket.on('action', (data = {}, ack = () => {}) => {
     ack(playAction(room, player, data.actionId, data.targetId));
+  });
+
+  socket.on('discard-action', (data = {}, ack = () => {}) => {
+    if (!room || !player) return ack({ ok: false, error: 'No table' });
+    const result = chooseActionDiscard(player, data.cardId);
+    if (result.ok) push(room);
+    ack(result);
   });
 
   socket.on('full-choice', data => {
@@ -591,4 +636,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, io, rooms, startMatch, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch };
+module.exports = { app, server, io, rooms, startMatch, beginBid, bid, resolveAuction, playAction, applyFullChoice, applyFullAuto, nextRound, endMatch, chooseActionDiscard, autoDiscardAction };

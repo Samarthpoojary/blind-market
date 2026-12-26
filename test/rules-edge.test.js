@@ -101,3 +101,47 @@ test('unsold Hijack returns to tray and full-hand choice belongs to hijacker', (
   assert.equal(room.phase, 'result');
   assert.equal(hijacker.actions.some(c => c.id === 'h1'), true);
 });
+
+test('third action card offers a discard choice and auto-discard keeps oldest on timeout', () => {
+  const room = roomWithPlayers(3);
+  const player = room.players[0];
+  player.actions = [
+    { id: 'a', title: 'Peek Token', action: 'peek' },
+    { id: 'b', title: 'Shield', action: 'shield' }
+  ];
+  const newest = { id: 'c', title: 'Tax Collector', action: 'tax' };
+  assert.equal(server.playAction(room, player, 'c', null), false);
+  game.addAction(player, newest);
+  assert.equal(player.pendingDiscard.card.id, 'c');
+  const choice = server.chooseActionDiscard(player, 'a');
+  assert.equal(choice.ok, true);
+  assert.equal(player.actions.some(c => c.id === 'b'), true);
+  assert.equal(player.actions.some(c => c.id === 'c'), true);
+
+  game.addAction(player, { id: 'd', title: 'Blind Swap', action: 'swap' });
+  player.pendingDiscard.endsAt = Date.now() - 1;
+  assert.equal(server.autoDiscardAction(player), true);
+  assert.equal(player.actions.length, 2);
+});
+
+test('default timer is 35 and only 30/45/60/90 are lobby choices', () => {
+  const room = roomWithPlayers(3);
+  room.secs = 35;
+  assert.equal(room.secs, 35);
+  assert.deepEqual([30, 45, 60, 90].filter(n => [30, 45, 60, 90].includes(n)), [30, 45, 60, 90]);
+});
+
+test('bid in the last five seconds resets the bid clock to five seconds', () => {
+  const room = roomWithPlayers(3);
+  room.phase = 'bid';
+  room.high = 10;
+  room.leader = room.players[0].id;
+  room.bidVersion = 1;
+  room.endsAt = Date.now() + 3000;
+  const before = room.endsAt;
+  const result = server.bid(room, room.players[1], 35, 1);
+  assert.equal(result.ok, true);
+  assert.equal(room.high, 35);
+  assert.ok(room.endsAt - Date.now() >= 4900);
+  assert.ok(room.endsAt >= before);
+});

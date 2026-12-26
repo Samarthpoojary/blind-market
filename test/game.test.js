@@ -21,12 +21,13 @@ test('hand size follows 3-6 and 7-12 player bands', () => {
   assert.equal(handSize(12), 3);
 });
 
-test('action tray holds at most two and a third discards the oldest', () => {
+test('third action waits for a discard choice instead of changing the tray immediately', () => {
   const p = createPlayer('A');
   addAction(p, { title: 'a' });
   addAction(p, { title: 'b' });
   addAction(p, { title: 'c' });
-  assert.deepEqual(p.actions.map(c => c.title), ['b', 'c']);
+  assert.deepEqual(p.actions.map(c => c.title), ['a', 'b']);
+  assert.equal(p.pendingDiscard.card.title, 'c');
 });
 
 test('double down and mirror flip calculate once', () => {

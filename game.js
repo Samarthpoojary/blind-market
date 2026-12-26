@@ -94,8 +94,16 @@ function createPlayer(name, socketId = null, color = 0, bot = false) {
 }
 
 function addAction(player, card) {
-  player.actions.push(card);
-  if (player.actions.length > 2) player.actions.shift();
+  if (player.actions.length < 2) {
+    player.actions.push(card);
+    return { pending: false };
+  }
+  player.pendingDiscard = {
+    card,
+    choices: [...player.actions.map(c => c.id), card.id],
+    endsAt: Date.now() + 10000
+  };
+  return { pending: true };
 }
 
 function ditchCard(player, opponent, cardId, random = Math.random) {

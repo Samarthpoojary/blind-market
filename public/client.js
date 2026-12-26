@@ -186,7 +186,7 @@ function renderLobby() {
 
     const timerLabel = el('label', '', 'Bid timer');
     const timer = el('select');
-    [30, 45, 60, 90].forEach(n => {
+    [35, 30, 45, 60, 90].forEach(n => {
       const option = document.createElement('option');
       option.value = n;
       option.textContent = `${n}s`;
@@ -257,6 +257,22 @@ function renderAuction() {
   const area = $('tableArea');
   clear(area);
   const me = playerById(state.you);
+  if (state.pendingDiscard) {
+    const discard = el('div', 'lobby-card');
+    discard.appendChild(el('h3', '', 'Choose one action to discard'));
+    const seconds = Math.max(0, Math.ceil((state.pendingDiscard.endsAt - Date.now()) / 1000));
+    discard.appendChild(el('p', '', `Auto-discard after ${seconds}s`));
+    state.actions.concat([state.pendingDiscard.card]).forEach(card => {
+      const button = el('button', 'action-chip');
+      button.appendChild(el('strong', '', card.title));
+      button.onclick = () => socket.emit('discard-action', { cardId: card.id }, result => {
+        if (result?.ok) toast(`${card.title} discarded`);
+        else toast(result?.error || 'Discard not accepted');
+      });
+      discard.appendChild(button);
+    });
+    area.appendChild(discard);
+  }
   const banner = el('div', 'banner');
   const left = el('div');
   left.appendChild(el('small', '', 'Leader'));
@@ -288,7 +304,12 @@ function renderAuction() {
       button.disabled = state.leader === state.you || state.high + amount > me.cash;
       button.onclick = () => {
         beep(520, .05);
-        socket.emit('bid', { total: state.high + amount, bidVersion: state.bidVersion });
+        const bidVersion = state.bidVersion;
+        const total = state.high + amount;
+        socket.emit('bid', { total, inc: amount, bidVersion }, result => {
+          if (result?.ok) toast(`Bid ${total} coins`);
+          else toast(result?.error || 'Bid not accepted');
+        });
       };
       bidGrid.appendChild(button);
     });
