@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17150f">
+  <title>Blind Market</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="brand" id="brand" aria-label="Blind Market home">
+      <svg viewBox="0 0 44 44" aria-hidden="true"><path d="M8 9h28l-3 26H11z" fill="#f4b83f"/><path d="M14 9V6h16v3M16 17h12v12H16z" fill="#17150f"/><circle cx="22" cy="23" r="3" fill="#f4b83f"/></svg>
+      <span>Blind Market</span>
+    </button>
+    <div class="top-actions">
+      <button class="icon-btn" id="rulesButton" aria-label="Open rules">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 7h6M9 11h6M9 15h4"/></svg>
+      </button>
+      <button class="icon-btn" id="soundButton" aria-label="Toggle sound">
+        <svg id="soundIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9zM17 9c1 1 1 5 0 6M20 7c3 3 3 7 0 10"/></svg>
+      </button>
+      <button class="icon-btn" id="leaveButton" aria-label="Leave table" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section id="homeScreen" class="screen home-screen">
+      <div class="home-copy">
+        <p class="eyebrow">Night-market auction</p>
+        <h1>Buy blind. Bluff loud.</h1>
+        <p class="lede">A secret lot. A rival's pocket. One table where no card is harmless.</p>
+      </div>
+      <div class="home-form">
+        <label for="nameInput">Name</label>
+        <input id="nameInput" maxlength="14" autocomplete="nickname" placeholder="Your table name">
+        <fieldset class="colour-row">
+          <legend>Colour</legend>
+          <div id="colourPalette" class="colour-palette" aria-label="Player colour"></div>
+        </fieldset>
+        <button class="primary" id="createButton">Create room</button>
+        <div class="join-row">
+          <input id="codeInput" maxlength="4" autocomplete="off" placeholder="ABCD" aria-label="Room code">
+          <button id="joinButton">Join</button>
+        </div>
+        <button class="secondary" id="botButton">Practise with bots</button>
+      </div>
+      <button class="how-button" id="howButton">How to play <span>+</span></button>
+    </section>
+
+    <section id="gameScreen" class="screen game-screen" hidden>
+      <div id="matchHeader"></div>
+      <div id="seats" class="seats"></div>
+      <div id="tableArea"></div>
+    </section>
+
+    <aside id="chatPanel" class="chat-panel" hidden>
+      <div class="chat-head"><strong>Table talk</strong><button id="chatClose" aria-label="Close chat">x</button></div>
+      <div id="chatLog" aria-live="polite"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" maxlength="160" placeholder="Say it plainly">
+        <button aria-label="Send chat">Send</button>
+      </form>
+    </aside>
+  </main>
+
+  <nav id="bottomBar" class="bottom-bar" hidden>
+    <button id="chatButton"><span>Chat</span></button>
+    <button id="micButton">Join voice</button>
+  </nav>
+
+  <dialog id="rulesDialog">
+    <div class="dialog-head"><h2>How to play</h2><button id="rulesClose" aria-label="Close rules">x</button></div>
+    <div class="rules">
+      <p><strong>1.</strong> The peeker sees the hidden lot. Everyone else bids in cash.</p>
+      <p><strong>2.</strong> The highest bidder pays and takes the lot, but a full hand needs a ditch choice.</p>
+      <p><strong>3.</strong> Scoring cards add points. Negative cards hurt. Specials change the hand.</p>
+      <p><strong>4.</strong> Action cards are stored and used once. The match ends only after every round.</p>
+    </div>
+  </dialog>
+
+  <div id="revealOverlay" class="reveal-overlay" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="audioPeers" hidden></div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
